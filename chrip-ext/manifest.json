@@ -1,0 +1,62 @@
+{
+  "manifest_version": 3,
+  "name": "ch.rip — Chirp Audiobook Downloader",
+  "version": "2.1.1",
+  "description": "Download purchased Chirp audiobooks directly from the Chirp web player into repack.js-compatible folders.",
+  "permissions": [
+    "webRequest",
+    "downloads",
+    "storage",
+    "tabs",
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "https://*.chirpbooks.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.chirpbooks.com/player/*"
+      ],
+      "css": [
+        "hud.css"
+      ],
+      "js": [
+        "content-script.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.chirpbooks.com/library*"
+      ],
+      "css": [
+        "library.css"
+      ],
+      "js": [
+        "library-script.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "ch.rip",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

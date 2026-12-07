@@ -1,0 +1,37 @@
+.chrip-lib-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  pointer-events: auto;
+  user-select: none;
+  backdrop-filter: blur(4px);
+}
+
+.chrip-lib-badge--complete {
+  background: rgba(22, 163, 74, 0.94);
+}
+
+.chrip-lib-badge--partial {
+  background: rgba(2, 132, 199, 0.92);
+}
+
+.chrip-lib-badge svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  display: block;
+}
