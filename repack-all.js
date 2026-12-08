@@ -1,5 +1,4 @@
-const { spawn, spawnSync } = require('child_process');
-const crypto = require('crypto');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -11,11 +10,11 @@ const REPACK_SCRIPT = path.join(__dirname, 'repack.js');
 function printUsage() {
     console.log(`Usage: node repack-all.js <books_folder> [options]
 
-Fans out one repack.js instance per book folder in separate terminal windows,
-running up to N windows at a time.
+Fans out one repack.js instance per book folder in parallel,
+running up to N books at a time.
 
 Options:
-  -c, --concurrency <n>  Max repack windows to run at once (default: ${DEFAULT_CONCURRENCY})
+  -c, --concurrency <n>  Max books to repack at once (default: ${DEFAULT_CONCURRENCY})
   --force                Repack even if <book_folder>.m4a already exists
   --dry-run              List book folders that would be repacked without running
   -h, --help             Show this help message`);
@@ -123,143 +122,7 @@ function discoverBookFolders(parentDir, { force = false } = {}) {
     return { resolvedParent, toProcess, skippedExisting };
 }
 
-function shellQuotePosix(value) {
-    return `'${String(value).replace(/'/g, `'\\''`)}'`;
-}
-
-function escapeAppleScriptString(value) {
-    return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-}
-
-function makeTempExitFile() {
-    const token = crypto.randomBytes(8).toString('hex');
-    return path.join(os.tmpdir(), `chrip-repack-exit-${process.pid}-${token}.tmp`);
-}
-
-function readAndCleanupExitFile(exitFile) {
-    try {
-        if (!fs.existsSync(exitFile)) {
-            return null;
-        }
-        const raw = fs.readFileSync(exitFile, 'utf8').trim();
-        fs.unlinkSync(exitFile);
-        const parsed = Number.parseInt(raw, 10);
-        return Number.isNaN(parsed) ? null : parsed;
-    } catch {
-        return null;
-    }
-}
-
-function launchOnWindows(bookFolder, repackScript) {
-    const psScript = [
-        "$ErrorActionPreference = 'Stop'",
-        "$argString = '\"' + $env:CHRIP_REPACK_SCRIPT + '\" \"' + $env:CHRIP_BOOK_FOLDER + '\"'",
-        '$p = Start-Process -FilePath $env:CHRIP_NODE_BIN -ArgumentList $argString -WorkingDirectory $env:CHRIP_WORK_DIR -PassThru',
-        '$null = $p.Handle',
-        '$p.WaitForExit()',
-        'exit $p.ExitCode',
-    ].join('; ');
-
-    const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
-
-    return new Promise((resolve, reject) => {
-        const child = spawn('powershell.exe', ['-NoProfile', '-EncodedCommand', encoded], {
-            stdio: ['ignore', 'ignore', 'pipe'],
-            env: {
-                ...process.env,
-                CHRIP_NODE_BIN: process.execPath,
-                CHRIP_REPACK_SCRIPT: repackScript,
-                CHRIP_BOOK_FOLDER: bookFolder.replace(/[\\\/]+$/, ''),
-                CHRIP_WORK_DIR: path.dirname(repackScript),
-            },
-        });
-
-        let stderr = '';
-        child.stderr.on('data', (chunk) => {
-            stderr += chunk.toString();
-        });
-
-        child.on('error', reject);
-        child.on('exit', (code) => {
-            resolve({
-                code: code ?? 1,
-                stderr: stderr.trim(),
-            });
-        });
-    });
-}
-
-function launchOnMacOS(bookFolder, repackScript) {
-    const exitFile = makeTempExitFile();
-    const shellCmd = [
-        `${shellQuotePosix(process.execPath)} ${shellQuotePosix(repackScript)} ${shellQuotePosix(bookFolder)}`,
-        `ec=$?`,
-        `printf "%s" "$ec" > ${shellQuotePosix(exitFile)}`,
-        `exit $ec`,
-    ].join('; ');
-
-    const appleScript = `tell application "Terminal" to do script "${escapeAppleScriptString(shellCmd)}"`;
-
-    return new Promise((resolve, reject) => {
-        const launcher = spawn('osascript', ['-e', appleScript], {
-            stdio: ['ignore', 'ignore', 'pipe'],
-        });
-
-        let stderr = '';
-        launcher.stderr.on('data', (chunk) => {
-            stderr += chunk.toString();
-        });
-
-        launcher.on('error', (err) => {
-            readAndCleanupExitFile(exitFile);
-            reject(err);
-        });
-
-        launcher.on('exit', (launchCode) => {
-            if (launchCode !== 0) {
-                readAndCleanupExitFile(exitFile);
-                reject(new Error(`Failed to open Terminal.app window: ${stderr.trim() || `exit code ${launchCode}`}`));
-                return;
-            }
-
-            const poll = setInterval(() => {
-                if (fs.existsSync(exitFile)) {
-                    clearInterval(poll);
-                    const code = readAndCleanupExitFile(exitFile);
-                    resolve({ code: code ?? 1, stderr: '' });
-                }
-            }, 500);
-        });
-    });
-}
-
-let loggedLinuxFallback = false;
-
-function findLinuxTerminal() {
-    if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
-        return null;
-    }
-
-    const candidates = [
-        { bin: 'gnome-terminal', buildArgs: (shArgs) => ['--wait', '--', ...shArgs] },
-        { bin: 'konsole', buildArgs: (shArgs) => ['--nofork', '-e', ...shArgs] },
-        { bin: 'xfce4-terminal', buildArgs: (shArgs) => ['--disable-server', '-x', ...shArgs] },
-        { bin: 'alacritty', buildArgs: (shArgs) => ['-e', ...shArgs] },
-        { bin: 'kitty', buildArgs: (shArgs) => ['--', ...shArgs] },
-        { bin: 'xterm', buildArgs: (shArgs) => ['-e', ...shArgs] },
-        { bin: 'x-terminal-emulator', buildArgs: (shArgs) => ['-e', ...shArgs] },
-    ];
-
-    for (const candidate of candidates) {
-        const probe = spawnSync('which', [candidate.bin], { stdio: 'ignore' });
-        if (probe.status === 0) {
-            return candidate;
-        }
-    }
-    return null;
-}
-
-function launchInCurrentTerminal(bookFolder, repackScript = REPACK_SCRIPT) {
+function runRepack(bookFolder, repackScript = REPACK_SCRIPT, activeChildren = null) {
     return new Promise((resolve, reject) => {
         const child = spawn(process.execPath, [repackScript, bookFolder], {
             stdio: ['ignore', 'ignore', 'pipe'],
@@ -270,13 +133,26 @@ function launchInCurrentTerminal(bookFolder, repackScript = REPACK_SCRIPT) {
             },
         });
 
+        if (activeChildren) {
+            activeChildren.add(child);
+        }
+
         let stderr = '';
         child.stderr.on('data', (chunk) => {
             stderr += chunk.toString();
         });
 
-        child.on('error', reject);
+        child.on('error', (err) => {
+            if (activeChildren) {
+                activeChildren.delete(child);
+            }
+            reject(err);
+        });
+
         child.on('exit', (code) => {
+            if (activeChildren) {
+                activeChildren.delete(child);
+            }
             resolve({
                 code: code ?? 1,
                 stderr: stderr.trim(),
@@ -285,77 +161,28 @@ function launchInCurrentTerminal(bookFolder, repackScript = REPACK_SCRIPT) {
     });
 }
 
-function launchOnLinux(bookFolder, repackScript) {
-    const terminal = findLinuxTerminal();
-    if (!terminal) {
-        if (!loggedLinuxFallback) {
-            loggedLinuxFallback = true;
-            console.log('No GUI terminal emulator available; running repack workers directly in this terminal.');
-        }
-        return launchInCurrentTerminal(bookFolder, repackScript);
-    }
-
-    const exitFile = makeTempExitFile();
-    const shArgs = [
-        '/bin/sh',
-        '-c',
-        '"$1" "$2" "$3"; ec=$?; printf "%s" "$ec" > "$4"; exit "$ec"',
-        '_',
-        process.execPath,
-        repackScript,
-        bookFolder,
-        exitFile,
-    ];
-
-    return new Promise((resolve, reject) => {
-        const child = spawn(terminal.bin, terminal.buildArgs(shArgs), {
-            stdio: ['ignore', 'ignore', 'pipe'],
-        });
-
-        let stderr = '';
-        child.stderr.on('data', (chunk) => {
-            stderr += chunk.toString();
-        });
-
-        child.on('error', (err) => {
-            readAndCleanupExitFile(exitFile);
-            reject(err);
-        });
-
-        child.on('exit', (termCode) => {
-            const recordedCode = readAndCleanupExitFile(exitFile);
-            resolve({
-                code: recordedCode !== null ? recordedCode : (termCode ?? 1),
-                stderr: stderr.trim(),
-            });
-        });
-    });
-}
-
-function launchRepackWindow(bookFolder, repackScript = REPACK_SCRIPT) {
-    if (process.platform === 'win32') {
-        return launchOnWindows(bookFolder, repackScript);
-    }
-    if (process.platform === 'darwin') {
-        return launchOnMacOS(bookFolder, repackScript);
-    }
-    return launchOnLinux(bookFolder, repackScript);
-}
-
-async function runPool(books, concurrency, launcher, { parentName } = {}) {
+async function runPool(books, concurrency, runner, { parentName } = {}) {
     let nextIndex = 0;
     let completed = 0;
     let stopping = false;
+    const activeChildren = new Set();
     const succeeded = [];
     const failed = [];
 
     const onSigInt = () => {
         if (stopping) {
             console.log('\nForce exiting...');
+            for (const child of activeChildren) {
+                try {
+                    child.kill();
+                } catch {
+                    // ignore
+                }
+            }
             process.exit(130);
         }
         stopping = true;
-        console.log('\nCtrl+C received: waiting for active repack windows to finish (press Ctrl+C again to exit immediately)...');
+        console.log('\nCtrl+C received: waiting for active repack jobs to finish (press Ctrl+C again to exit immediately)...');
     };
     process.on('SIGINT', onSigInt);
 
@@ -377,7 +204,7 @@ async function runPool(books, concurrency, launcher, { parentName } = {}) {
             console.log(`${label} Starting: ${book.displayName}`);
 
             try {
-                const result = await launcher(book.folderPath, REPACK_SCRIPT);
+                const result = await runner(book.folderPath, REPACK_SCRIPT, activeChildren);
                 completed++;
                 updateProgressTitle();
 
@@ -394,7 +221,7 @@ async function runPool(books, concurrency, launcher, { parentName } = {}) {
             } catch (err) {
                 completed++;
                 updateProgressTitle();
-                console.error(`${label} Error launching repack for ${book.displayName}: ${err.message}`);
+                console.error(`${label} Error running repack for ${book.displayName}: ${err.message}`);
                 failed.push({ book, code: 1, error: err.message });
             }
         }
@@ -457,13 +284,13 @@ async function main() {
     }
 
     console.log(
-        `Found ${toProcess.length} book folder(s). Launching up to ${options.concurrency} repack window(s) at a time...`
+        `Found ${toProcess.length} book folder(s). Running up to ${options.concurrency} repack job(s) at a time...`
     );
 
     const { succeeded, failed, stopped } = await runPool(
         toProcess,
         options.concurrency,
-        launchRepackWindow,
+        runRepack,
         { parentName: path.basename(resolvedParent) }
     );
 
@@ -486,9 +313,7 @@ async function main() {
 module.exports = {
     parseArgs,
     discoverBookFolders,
-    findLinuxTerminal,
-    launchInCurrentTerminal,
-    launchRepackWindow,
+    runRepack,
     runPool,
 };
 

@@ -6,6 +6,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  max-width: calc(100% - 16px);
+  margin: 0;
   padding: 4px 8px;
   border-radius: 999px;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -18,15 +20,56 @@
   border: 1px solid rgba(255, 255, 255, 0.28);
   pointer-events: auto;
   user-select: none;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
   backdrop-filter: blur(4px);
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, transform 0.1s ease;
+}
+
+.chrip-lib-badge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chrip-lib-badge:active {
+  transform: scale(0.96);
+}
+
+.chrip-lib-badge:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
 }
 
 .chrip-lib-badge--complete {
   background: rgba(22, 163, 74, 0.94);
 }
 
+.chrip-lib-badge--complete:hover {
+  background: rgba(21, 128, 61, 0.98);
+}
+
 .chrip-lib-badge--partial {
   background: rgba(2, 132, 199, 0.92);
+}
+
+.chrip-lib-badge--partial:hover {
+  background: rgba(22, 163, 74, 0.94);
+}
+
+.chrip-lib-badge--unmarked {
+  background: rgba(20, 22, 28, 0.76);
+  color: rgba(243, 244, 246, 0.92);
+  border-color: rgba(255, 255, 255, 0.24);
+  opacity: 0.85;
+}
+
+.chrip-lib-badge--unmarked:hover {
+  background: rgba(22, 163, 74, 0.9);
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #ffffff;
+  opacity: 1;
 }
 
 .chrip-lib-badge svg {

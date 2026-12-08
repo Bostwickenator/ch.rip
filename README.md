@@ -42,10 +42,10 @@ Repacking converts a folder of chapter files into a single `.m4a` audiobook file
 
 1. Navigate your command line to the directory containing `repack.js` and run:
    > `node repack.js "<path/to/Downloads/ch.rip/Book Folder>"`
-2. To repack a folder containing multiple book folders, run the batch wrapper (opens a separate terminal window per book with a concurrency limit):
+2. To repack a folder containing multiple book folders, run the batch wrapper (fans out parallel `repack.js` jobs with a concurrency limit):
    > `node repack-all.js "<path/to/Downloads/ch.rip>"`
    >
-   > Optional flags: `-c, --concurrency <n>` (max simultaneous windows, default up to 4), `--force` (repack even if the output `.m4a` already exists), `--dry-run` (preview discovered folders).
+   > Optional flags: `-c, --concurrency <n>` (max simultaneous jobs, default up to 4), `--force` (repack even if the output `.m4a` already exists), `--dry-run` (preview discovered folders).
 3. Delete the book folder if you don't need the individual chapters.
 
 ## Notes 📝
@@ -61,7 +61,7 @@ Repacking converts a folder of chapter files into a single `.m4a` audiobook file
 - Node.js and ffmpeg are now only required for optional repacking (`repack.js` / `repack-all.js`), with zero npm dependencies.
 #### Added
 - Floating player panel HUD, resume support, and downloaded/partial badges on the Chirp Library page.
-- `repack-all.js` batch wrapper to fan out repacking across a folder of book folders in separate terminal windows with a concurrency limit.
+- `repack-all.js` batch wrapper to fan out repacking across a folder of book folders in parallel with a concurrency limit.
 - Window title updates in `repack.js` showing the book currently being processed.
 #### Improved
 - `repack.js` now stream-copies audio (`-c:a copy`) in a single `ffmpeg` pass when chapter streams match — eliminating re-encoding file bloat and dramatically speeding up repacking — with automatic bitrate-matched fallback if streams differ.
